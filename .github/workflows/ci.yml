@@ -8,11 +8,9 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-    - uses: actions/checkout@v5
-    - uses: cachix/install-nix-action@v30
-      with:
-        nix_path: nixpkgs=channel:nixpkgs-unstable
+    - uses: actions/checkout@v7
+    - uses: cachix/install-nix-action@v32
     - name: Lint Code
-      run: nix-shell --run "lua-language-server --check ."
+      run: nix develop -c lua-language-server --check .
     - name: Test Code
-      run: nix-shell --run "busted"
+      run: nix develop -c busted
