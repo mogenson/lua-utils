@@ -37,6 +37,58 @@ describe("timer", function()
         loop:run()
         assert.are.equal(3, count)
     end)
+
+    it("collects dropped unclosed handles safely", function()
+        local ran = false
+        do
+            local dropped = assert(loop:timer())
+            local _ = dropped
+        end
+        local outer = assert(loop:timer())
+        outer:start(1, function()
+            collectgarbage()
+            collectgarbage()
+            ran = true
+            outer:close()
+        end)
+        loop:run()
+        assert.is_true(ran)
+
+        -- drain any deferred close callbacks from GC
+        collectgarbage()
+        collectgarbage()
+        loop:run()
+    end)
+
+    it("keeps active handles alive until callback completes", function()
+        local fired = false
+        do
+            local t = assert(loop:timer())
+            t:start(10, function()
+                fired = true
+            end)
+        end
+        collectgarbage()
+        collectgarbage()
+        loop:run()
+        assert.is_true(fired)
+
+        collectgarbage()
+        collectgarbage()
+        loop:run()
+    end)
+
+    it("propagates callback errors through loop:run", function()
+        local t = assert(loop:timer())
+        t:start(1, function()
+            error("boom")
+        end)
+        local ok, err = pcall(loop.run, loop)
+        assert.is_false(ok)
+        assert.matches("boom", assert(err))
+        t:close()
+        loop:run()
+    end)
 end)
 
 describe("fs", function()
@@ -92,6 +144,81 @@ describe("fs", function()
         assert.is_string(content)
         assert.matches("ffi", assert(content))
     end)
+
+    it("opens read-only files", function()
+        local path = os.tmpname()
+        local expected = "readonly content"
+        local f = assert(io.open(path, "w"))
+        f:write(expected)
+        f:close()
+        os.execute(string.format("chmod 444 %q", path))
+
+        local open = a.wrap(function(p, cb) loop:fs_open(p, cb) end)
+        local read = a.wrap(function(fd, cb) loop:fs_read(fd, cb) end)
+        local close = a.wrap(function(fd, cb) loop:fs_close(fd, cb) end)
+
+        ---@type string?, string?, string?, string?
+        local content, open_err, read_err, close_err
+        local main = a.sync(function()
+            local fd, oerr = a.wait(open(path)) ---@type number?, string?
+            open_err = oerr
+            if fd then
+                local data, rerr = a.wait(read(fd)) ---@type string?, string?
+                content, read_err = data, rerr
+                close_err = a.wait(close(fd))
+            end
+        end)
+
+        a.run(main())
+        loop:run()
+
+        os.execute(string.format("chmod 644 %q", path))
+        os.remove(path)
+
+        assert.is_nil(open_err)
+        assert.is_nil(read_err)
+        assert.is_nil(close_err)
+        assert.are.equal(expected, content)
+    end)
+
+    it("reads large files across GC cycles", function()
+        local path = os.tmpname()
+        local expected = string.rep("0123456789abcdef", 16384) -- 256 KiB
+        local f = assert(io.open(path, "w"))
+        f:write(expected)
+        f:close()
+
+        local fd, open_err ---@type number?, string?
+        loop:fs_open(path, function(res, err)
+            fd, open_err = res, err
+        end)
+        loop:run()
+        assert.is_nil(open_err)
+        assert.is_number(fd)
+
+        local done = false
+        local content, read_err ---@type string?, string?
+        loop:fs_read(assert(fd), function(res, err)
+            content, read_err = res, err
+            done = true
+        end)
+        while not done do
+            collectgarbage()
+            loop:run(loop.UV_RUN_ONCE)
+        end
+
+        local close_err ---@type string?
+        loop:fs_close(assert(fd), function(err)
+            close_err = err
+        end)
+        loop:run()
+
+        os.remove(path)
+
+        assert.is_nil(read_err)
+        assert.is_nil(close_err)
+        assert.are.equal(expected, content)
+    end)
 end)
 
 describe("misc", function()
@@ -102,6 +229,28 @@ describe("misc", function()
         loop:update_time()
         local t2 = loop:now()
         assert.is_true(t2 >= t1)
+    end)
+
+    it("does not expose raw libuv clib functions on loop", function()
+        assert.has_error(function()
+            return (loop --[[@as table]]).uv_run
+        end)
+    end)
+
+    it("handles failed poll init before GC", function()
+        local poll, err = loop:poll(9999)
+        assert.is_nil(poll)
+        assert.is_string(err)
+        collectgarbage()
+        collectgarbage()
+    end)
+
+    it("starts and stops a signal handle", function()
+        local sig = assert(loop:signal())
+        assert.is_nil(sig:start(2, function() end))
+        assert.is_nil(sig:stop())
+        sig:close()
+        loop:run()
     end)
 end)
 
@@ -178,6 +327,108 @@ describe("pipe", function()
 
         assert.are.equal(count, (result or {})[2])
     end)
+
+    it("supports read, write, and second read without re-arming", function()
+        local host = "127.0.0.1"
+        local port = 8081
+        local server_socket = assert(loop:tcp())
+        assert.is_nil(server_socket:bind(host, port))
+
+        local echo_socket ---@type Tcp?
+        assert.is_nil(server_socket:listen(1, function(listen_err)
+            assert.is_nil(listen_err)
+            echo_socket = assert(loop:tcp())
+            assert.is_nil(server_socket:accept(echo_socket))
+            assert.is_nil(echo_socket:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if data then
+                    assert.is_nil(echo_socket:write(data))
+                else
+                    echo_socket:close()
+                    server_socket:close()
+                end
+            end))
+        end))
+
+        local client_socket = assert(loop:tcp())
+        local received = {} ---@type string[]
+        local expected = { "first", "second" }
+        local stage = 1
+        local buf = ""
+
+        assert.is_nil(client_socket:connect(host, port, function(conn_err)
+            assert.is_nil(conn_err)
+            assert.is_nil(client_socket:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if not data then return end
+                buf = buf .. data
+                if buf == expected[stage] then
+                    table.insert(received, buf)
+                    buf = ""
+                    stage = stage + 1
+                    if expected[stage] then
+                        assert.is_nil(client_socket:write(expected[stage]))
+                    else
+                        client_socket:close()
+                    end
+                end
+            end))
+            assert.is_nil(client_socket:write(expected[stage]))
+        end))
+
+        loop:run()
+        assert.are.same(expected, received)
+    end)
+
+    it("supports back-to-back writes", function()
+        local host = "127.0.0.1"
+        local port = 8082
+        local server_socket = assert(loop:tcp())
+        assert.is_nil(server_socket:bind(host, port))
+
+        local chunks = {} ---@type string[]
+        assert.is_nil(server_socket:listen(1, function(listen_err)
+            assert.is_nil(listen_err)
+            local peer = assert(loop:tcp())
+            assert.is_nil(server_socket:accept(peer))
+            assert.is_nil(peer:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if data then
+                    table.insert(chunks, data)
+                else
+                    peer:close()
+                    server_socket:close()
+                end
+            end))
+        end))
+
+        local client_socket = assert(loop:tcp())
+        local write_count = 0
+        assert.is_nil(client_socket:connect(host, port, function(conn_err)
+            assert.is_nil(conn_err)
+            local function on_write(write_err)
+                assert.is_nil(write_err)
+                write_count = write_count + 1
+                if write_count == 2 then
+                    client_socket:close()
+                end
+            end
+            assert.is_nil(client_socket:write("first-", on_write))
+            assert.is_nil(client_socket:write("second", on_write))
+        end))
+
+        loop:run()
+        assert.are.equal(2, write_count)
+        assert.are.equal("first-second", table.concat(chunks))
+    end)
+
+    it("returns ip4_addr error on connect", function()
+        local client = assert(loop:tcp())
+        local err = client:connect("not-an-ip", 8080, function() end)
+        assert.is_string(err)
+        client:close()
+        loop:run()
+    end)
 end)
 
 describe("socket", function()
@@ -251,5 +502,107 @@ describe("socket", function()
         loop:run()
 
         assert.are.equal(count, (result or {})[2])
+    end)
+
+    it("supports read, write, and second read without re-arming", function()
+        local host = "127.0.0.1"
+        local port = 8081
+        local server_socket = assert(loop:tcp())
+        assert.is_nil(server_socket:bind(host, port))
+
+        local echo_socket ---@type Tcp?
+        assert.is_nil(server_socket:listen(1, function(listen_err)
+            assert.is_nil(listen_err)
+            echo_socket = assert(loop:tcp())
+            assert.is_nil(server_socket:accept(echo_socket))
+            assert.is_nil(echo_socket:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if data then
+                    assert.is_nil(echo_socket:write(data))
+                else
+                    echo_socket:close()
+                    server_socket:close()
+                end
+            end))
+        end))
+
+        local client_socket = assert(loop:tcp())
+        local received = {} ---@type string[]
+        local expected = { "first", "second" }
+        local stage = 1
+        local buf = ""
+
+        assert.is_nil(client_socket:connect(host, port, function(conn_err)
+            assert.is_nil(conn_err)
+            assert.is_nil(client_socket:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if not data then return end
+                buf = buf .. data
+                if buf == expected[stage] then
+                    table.insert(received, buf)
+                    buf = ""
+                    stage = stage + 1
+                    if expected[stage] then
+                        assert.is_nil(client_socket:write(expected[stage]))
+                    else
+                        client_socket:close()
+                    end
+                end
+            end))
+            assert.is_nil(client_socket:write(expected[stage]))
+        end))
+
+        loop:run()
+        assert.are.same(expected, received)
+    end)
+
+    it("supports back-to-back writes", function()
+        local host = "127.0.0.1"
+        local port = 8082
+        local server_socket = assert(loop:tcp())
+        assert.is_nil(server_socket:bind(host, port))
+
+        local chunks = {} ---@type string[]
+        assert.is_nil(server_socket:listen(1, function(listen_err)
+            assert.is_nil(listen_err)
+            local peer = assert(loop:tcp())
+            assert.is_nil(server_socket:accept(peer))
+            assert.is_nil(peer:read_start(function(data, read_err)
+                assert.is_nil(read_err)
+                if data then
+                    table.insert(chunks, data)
+                else
+                    peer:close()
+                    server_socket:close()
+                end
+            end))
+        end))
+
+        local client_socket = assert(loop:tcp())
+        local write_count = 0
+        assert.is_nil(client_socket:connect(host, port, function(conn_err)
+            assert.is_nil(conn_err)
+            local function on_write(write_err)
+                assert.is_nil(write_err)
+                write_count = write_count + 1
+                if write_count == 2 then
+                    client_socket:close()
+                end
+            end
+            assert.is_nil(client_socket:write("first-", on_write))
+            assert.is_nil(client_socket:write("second", on_write))
+        end))
+
+        loop:run()
+        assert.are.equal(2, write_count)
+        assert.are.equal("first-second", table.concat(chunks))
+    end)
+
+    it("returns ip4_addr error on connect", function()
+        local client = assert(loop:tcp())
+        local err = client:connect("not-an-ip", 8080, function() end)
+        assert.is_string(err)
+        client:close()
+        loop:run()
     end)
 end)

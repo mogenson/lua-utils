@@ -1,24 +1,12 @@
 local ffi = require("ffi")
 
 ffi.cdef([[
-    struct sockaddr {
-      unsigned short    sa_family;
-      char              sa_data[14];
-    };
+    struct sockaddr;
+    struct sockaddr_in;
+    struct sockaddr_storage { uint8_t _[128]; } __attribute__((aligned(8)));
 
-    struct in_addr {
-        unsigned long s_addr;
-    };
-
-    struct sockaddr_in {
-        short            sin_family;
-        unsigned short   sin_port;
-        struct in_addr   sin_addr;
-        char             sin_zero[8];
-    };
-
-void *malloc(size_t size);
-void free(void *ptr);
+    void *malloc(size_t size);
+    void free(void *ptr);
 ]])
 
 local libuv = ffi.load("libuv")
@@ -70,27 +58,23 @@ ffi.cdef([[
 ]])
 
 ffi.cdef(string.format([[
-    struct uv_loop_s {uint8_t _[%d];};
-    struct uv_connect_s {uint8_t _[%d];};
-    struct uv_write_s {uint8_t _[%d];};
-    struct uv_shutdown_s {uint8_t _[%d];};
-    struct uv_getaddrinfo_s {uint8_t _[%d];};
-    struct uv_fs_s {uint8_t _[%d];};
-    struct uv_tcp_s {uint8_t _[%d];};
-    struct uv_tty_s {uint8_t _[%d];};
-    struct uv_pipe_s {uint8_t _[%d];};
-    struct uv_timer_s {uint8_t _[%d];};
-    struct uv_poll_s {uint8_t _[%d];};
-    struct uv_signal_s {uint8_t _[%d];};
+    struct uv_loop_s     { union { uint8_t _[%d]; void *align; }; };
+    struct uv_connect_s  { union { uint8_t _[%d]; void *align; }; };
+    struct uv_write_s    { union { uint8_t _[%d]; void *align; }; };
+    struct uv_shutdown_s { union { uint8_t _[%d]; void *align; }; };
+    struct uv_fs_s       { union { uint8_t _[%d]; void *align; }; };
+    struct uv_tcp_s      { union { uint8_t _[%d]; void *align; }; };
+    struct uv_pipe_s     { union { uint8_t _[%d]; void *align; }; };
+    struct uv_timer_s    { union { uint8_t _[%d]; void *align; }; };
+    struct uv_poll_s     { union { uint8_t _[%d]; void *align; }; };
+    struct uv_signal_s   { union { uint8_t _[%d]; void *align; }; };
 ]],
     tonumber(libuv.uv_loop_size()),
     tonumber(libuv.uv_req_size(libuv.UV_CONNECT)),
     tonumber(libuv.uv_req_size(libuv.UV_WRITE)),
     tonumber(libuv.uv_req_size(libuv.UV_SHUTDOWN)),
-    tonumber(libuv.uv_req_size(libuv.UV_GETADDRINFO)),
     tonumber(libuv.uv_req_size(libuv.UV_FS)),
     tonumber(libuv.uv_handle_size(libuv.UV_TCP)),
-    tonumber(libuv.uv_handle_size(libuv.UV_TTY)),
     tonumber(libuv.uv_handle_size(libuv.UV_NAMED_PIPE)),
     tonumber(libuv.uv_handle_size(libuv.UV_TIMER)),
     tonumber(libuv.uv_handle_size(libuv.UV_POLL)),
@@ -99,15 +83,12 @@ ffi.cdef(string.format([[
 
 ffi.cdef([[
     typedef struct uv_loop_s uv_loop_t;
-    typedef struct uv_req_s uv_req_t;
     typedef struct uv_write_s uv_write_t;
     typedef struct uv_connect_s uv_connect_t;
     typedef struct uv_shutdown_s uv_shutdown_t;
-    typedef struct uv_getaddrinfo_s uv_getaddrinfo_t;
     typedef struct uv_handle_s uv_handle_t;
     typedef struct uv_stream_s uv_stream_t;
     typedef struct uv_tcp_s uv_tcp_t;
-    typedef struct uv_tty_s uv_tty_t;
     typedef struct uv_pipe_s uv_pipe_t;
     typedef struct uv_timer_s uv_timer_t;
     typedef struct uv_poll_s uv_poll_t;
@@ -184,7 +165,38 @@ ffi.cdef([[
     void uv_close(uv_handle_t *handle, uv_close_cb close_cb);
     void* uv_handle_get_data(const uv_handle_t* handle);
     void uv_handle_set_data(uv_handle_t* handle, void* data);
+
+    typedef enum uv_run_mode_e {
+        UV_RUN_DEFAULT = 0,
+        UV_RUN_ONCE,
+        UV_RUN_NOWAIT
+    } uv_run_mode;
+
+    typedef void (*uv_walk_cb)(uv_handle_t *handle, void *arg);
+
+    uv_loop_t* uv_default_loop();
+    void uv_stop(uv_loop_t* loop);
+    uint64_t uv_now(const uv_loop_t* loop);
+    void uv_update_time(uv_loop_t *loop);
+    int uv_run(uv_loop_t* loop, uv_run_mode mode);
+    void uv_walk(uv_loop_t *loop, uv_walk_cb walk_cb, void *arg);
 ]])
+
+local pending_error = nil ---@type string?
+
+---Wrap a callback so Lua errors never unwind through libuv C frames
+---@generic F: function
+---@param fn F
+---@return F
+local function guard(fn)
+    return function(...)
+        local ok, err = xpcall(fn, debug.traceback, ...)
+        if not ok then
+            pending_error = pending_error or err
+            libuv.uv_stop(libuv.uv_default_loop())
+        end
+    end
+end
 
 ---@class Buffer: ffi.cdata*
 ---@field base ffi.cdata*?
@@ -197,7 +209,6 @@ ffi.cdef([[
 ---@class Handle: ffi.cdata*
 local Handle = {}
 Handle.__index = Handle
-ffi.metatype(ffi.typeof("uv_handle_t"), Handle)
 
 function Handle.__tostring(self)
     local id = libuv.uv_handle_get_type(cast("uv_handle_t*", self)) ---@type number
@@ -238,19 +249,38 @@ end
 
 ---Free the cache for a handle
 function Handle:free_cache()
-    local cache = assert(self:get_cache())
+    local cache = self:get_cache()
+    if cache == nil then return end
     if cache.buf.base ~= nil then ffi.C.free(cache.buf.base) end
     if cache.cb ~= nil then cache.cb:free() end
     ffi.C.free(cache)
     self:set_cache(nil)
 end
 
+---Clean up cache after close completes
+---@param handle Handle
+local function on_close(handle)
+    handle:free_cache()
+end
+
+local close_cb = cast("uv_close_cb", guard(on_close)) ---@type ffi.cb*
+
+---Finalize an unreferenced handle without spinning the event loop
+---@param handle Handle
+local function finalize(handle)
+    if handle:get_cache() == nil then return end -- close already completed
+    if not handle:closed() then
+        libuv.uv_close(cast("uv_handle_t*", handle), close_cb)
+    end
+    ffi.gc(handle, finalize) -- wait for close_cb to free the cache
+end
+
 ---Create a new uninitialized handle
 ---@param ctype string
 ---@return Handle
 function Handle.new(ctype)
-    local handle = ffi.new(ctype) ---@cast handle Handle
-    Handle.make_cache(handle)
+    local handle = ffi.gc(ffi.new(ctype), finalize) ---@cast handle Handle
+    handle:make_cache()
     return handle
 end
 
@@ -263,55 +293,32 @@ end
 ---Close a libuv handle
 function Handle:close()
     if not self:closed() then
-        local closed, cb = false, nil ---@cast cb ffi.cb*
-        cb = cast("uv_close_cb", function(_) ---@type ffi.cb*
-            self:free_cache()
-            closed = true
-            cb:free()
-        end)
-        libuv.uv_close(cast("uv_handle_t*", self), cb)
-        repeat
-            libuv.uv_run(libuv.uv_default_loop(), libuv.UV_RUN_ONCE)
-        until closed
+        libuv.uv_close(cast("uv_handle_t*", self), close_cb)
     end
 end
 
----This is the garbage collection metamethod for libuv handles.
-function Handle:__gc()
-    self:close()
+ffi.metatype(ffi.typeof("uv_handle_t"), Handle)
+
+---Check handle initialization status and clean up on failure
+---@generic T: Handle
+---@param handle T
+---@param status number
+---@return T?
+---@return string? error
+local function init(handle, status)
+    local err = check(status)
+    if not err then return handle, nil end
+    handle:free_cache()
+    ffi.gc(handle, nil)
+    return nil, err
 end
 
-ffi.cdef([[
-    typedef enum uv_run_mode_e {
-        UV_RUN_DEFAULT = 0,
-        UV_RUN_ONCE,
-        UV_RUN_NOWAIT
-    } uv_run_mode;
-
-    typedef void (*uv_walk_cb)(uv_handle_t *handle, void *arg);
-
-    uv_loop_t* uv_default_loop();
-    void uv_stop(uv_loop_t* loop);
-    uint64_t uv_now(const uv_loop_t* loop);
-    void uv_update_time(uv_loop_t *loop);
-    int uv_run(uv_loop_t* loop, uv_run_mode mode);
-    void uv_walk(uv_loop_t *loop, uv_walk_cb walk_cb, void *arg);
-]])
-
 ---@class Loop: ffi.cdata*
----@field UV_RUN_DEFAULT number
----@field UV_RUN_ONCE number
----@field UV_RUN_NOWAIT number
----@field UV_READABLE number
----@field UV_WRITABLE number
----@field UV_DISCONNECT number
----@field UV_PRIORITIZED number
----@field UV_DIRENT_UNKNOWN number
----@field UV_DIRENT_FILE number
----@field UV_DIRENT_DIR number
----@field UV_DIRENT_LINK number
-local Loop = setmetatable({}, { __index = libuv })
-ffi.metatype(ffi.typeof("uv_loop_t"), { __index = Loop })
+local Loop = {
+    UV_RUN_DEFAULT = tonumber(libuv.UV_RUN_DEFAULT),
+    UV_RUN_ONCE = tonumber(libuv.UV_RUN_ONCE),
+    UV_RUN_NOWAIT = tonumber(libuv.UV_RUN_NOWAIT),
+}
 
 ---Returns the current time in milliseconds.
 ---@return number
@@ -329,21 +336,29 @@ function Loop:stop()
     libuv.uv_stop(self)
 end
 
----Stops the event loop and closes all handles
+---@type ffi.cb*
+local walk_cb = cast("uv_walk_cb", guard(function(handle, _)
+    Handle.close(handle)
+end))
+
+---Closes all handles on the event loop
 function Loop:shutdown()
-    libuv.uv_stop(self)
-    libuv.uv_walk(self, cast("uv_walk_cb", function(handle, _)
-        Handle.close(handle)
-    end), nil)
-    libuv.uv_run(self, libuv.UV_RUN_ONCE)
+    libuv.uv_walk(self, walk_cb, nil)
 end
 
 ---Start the event loop.
 ---@param mode number? a member of the uv_run_mode enum
 ---@return string? error
 function Loop:run(mode)
-    return check(libuv.uv_run(self, mode or libuv.UV_RUN_DEFAULT))
+    local res = libuv.uv_run(self, mode or libuv.UV_RUN_DEFAULT) ---@type number
+    if pending_error ~= nil then
+        local err = pending_error
+        pending_error = nil
+        error(err, 0)
+    end
+    return check(res)
 end
+jit.off(Loop.run)
 
 ffi.cdef([[
     typedef void (*uv_timer_cb)(uv_timer_t* handle);
@@ -355,27 +370,19 @@ ffi.cdef([[
 
 ---@class Timer: Handle
 local Timer = setmetatable({}, Handle)
-ffi.metatype(ffi.typeof("uv_timer_t"), { __index = Timer, __tostring = Handle.__tostring, __gc = Handle.__gc })
-
----Creates a new timer.
----@return Timer?
----@return string? error
-function Loop:timer()
-    local timer = Handle.new("uv_timer_t") ---@cast timer Timer
-    local err = check(libuv.uv_timer_init(self, timer))
-    return not err and timer or nil, err
-end
 
 ---Starts a timer.
 ---@param timeout number
 ---@param callback fun()
 ---@return string? error
 function Timer:start(timeout, callback)
-    local cb = self:cache_callback(cast("uv_timer_cb", function(_)
+    local cb = self:cache_callback(cast("uv_timer_cb", guard(function(_)
         self:cache_callback(nil)
         return callback and callback()
-    end))
-    return check(libuv.uv_timer_start(self, cb, timeout, 0))
+    end)))
+    local err = check(libuv.uv_timer_start(self, cb, timeout, 0))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
 ---Starts a recurring timer.
@@ -383,10 +390,13 @@ end
 ---@param callback fun()
 ---@return string? error
 function Timer:recurring(interval, callback)
-    local cb = self:cache_callback(cast("uv_timer_cb", function(_)
+    local cb = self:cache_callback(cast("uv_timer_cb", guard(function(_)
+        local _ = self
         return callback and callback()
-    end))
-    return check(libuv.uv_timer_start(self, cb, interval, interval))
+    end)))
+    local err = check(libuv.uv_timer_start(self, cb, interval, interval))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
 ---Stops a timer.
@@ -394,6 +404,16 @@ end
 function Timer:stop()
     self:cache_callback(nil)
     return check(libuv.uv_timer_stop(self))
+end
+
+ffi.metatype(ffi.typeof("uv_timer_t"), { __index = Timer, __tostring = Handle.__tostring })
+
+---Creates a new timer.
+---@return Timer?
+---@return string? error
+function Loop:timer()
+    local timer = Handle.new("uv_timer_t") ---@cast timer Timer
+    return init(timer, libuv.uv_timer_init(self, timer))
 end
 
 ffi.cdef([[
@@ -410,19 +430,13 @@ ffi.cdef([[
     int uv_poll_stop(uv_poll_t *poll);
 ]])
 
+Loop.UV_READABLE = tonumber(libuv.UV_READABLE)
+Loop.UV_WRITABLE = tonumber(libuv.UV_WRITABLE)
+Loop.UV_DISCONNECT = tonumber(libuv.UV_DISCONNECT)
+Loop.UV_PRIORITIZED = tonumber(libuv.UV_PRIORITIZED)
+
 ---@class Poll: Handle
 local Poll = setmetatable({}, Handle)
-ffi.metatype(ffi.typeof("uv_poll_t"), { __index = Poll, __tostring = Handle.__tostring, __gc = Handle.__gc })
-
----Creates a new poll handle.
----@param fd number
----@return Poll?
----@return string? error
-function Loop:poll(fd)
-    local poll = Handle.new("uv_poll_t") ---@cast poll Poll
-    local err = check(libuv.uv_poll_init(self, poll, fd))
-    return not err and poll or nil, err
-end
 
 ---Starts polling a file descriptor.
 ---@param events number a member of the uv_poll_event enum
@@ -430,11 +444,14 @@ end
 ---@return string? error
 function Poll:start(events, callback)
     ---@diagnostic disable-next-line:redefined-local
-    local cb = self:cache_callback(cast("uv_poll_cb", function(_, status, events)
+    local cb = self:cache_callback(cast("uv_poll_cb", guard(function(_, status, events)
+        local _ = self
         local err = check(status)
         return callback and callback(not err and events or nil, err)
-    end))
-    return check(libuv.uv_poll_start(self, events, cb))
+    end)))
+    local err = check(libuv.uv_poll_start(self, events, cb))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
 ---Stops polling a file descriptor.
@@ -444,64 +461,57 @@ function Poll:stop()
     return check(libuv.uv_poll_stop(self))
 end
 
+ffi.metatype(ffi.typeof("uv_poll_t"), { __index = Poll, __tostring = Handle.__tostring })
+
+---Creates a new poll handle.
+---@param fd number
+---@return Poll?
+---@return string? error
+function Loop:poll(fd)
+    local poll = Handle.new("uv_poll_t") ---@cast poll Poll
+    return init(poll, libuv.uv_poll_init(self, poll, fd))
+end
+
 ffi.cdef([[
     typedef void (*uv_signal_cb)(uv_signal_t* handle, int signum);
 
     int uv_signal_init(uv_loop_t* loop, uv_signal_t* signal);
     int uv_signal_start_oneshot(uv_signal_t* signal, uv_signal_cb cb, int signum);
+    int uv_signal_stop(uv_signal_t* signal);
 ]])
 
 ---@class Signal: Handle
 local Signal = setmetatable({}, Handle)
-ffi.metatype(ffi.typeof("uv_signal_t"), { __index = Signal, __tostring = Handle.__tostring, __gc = Handle.__gc })
-
----Creates a new signal.
----@return Signal?
----@return string? error
-function Loop:signal()
-    local signal = Handle.new("uv_signal_t") ---@cast signal Signal
-    local err = check(libuv.uv_signal_init(self, signal))
-    return not err and signal or nil, err
-end
 
 ---Starts a signal.
 ---@param signum number
 ---@param callback fun(signum: number)
 ---@return string? error
 function Signal:start(signum, callback)
-    local cb = self:cache_callback(cast("uv_signal_cb", function(_, _)
+    local cb = self:cache_callback(cast("uv_signal_cb", guard(function(_, _)
         self:cache_callback(nil)
         return callback and callback(signum)
-    end))
-    return check(libuv.uv_signal_start_oneshot(self, cb, signum))
+    end)))
+    local err = check(libuv.uv_signal_start_oneshot(self, cb, signum))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
-ffi.cdef([[
-    int uv_cancel(uv_req_t *req);
-    uv_req_type uv_req_get_type(const uv_req_t* req);
-    const char* uv_req_type_name(uv_req_type type);
-]])
-
----@class Request: ffi.cdata*
-local Request = {}
-Request.__index = Request
-ffi.metatype(ffi.typeof("uv_connect_t"), Request)
-ffi.metatype(ffi.typeof("uv_write_t"), Request)
-ffi.metatype(ffi.typeof("uv_shutdown_t"), Request)
-ffi.metatype(ffi.typeof("uv_getaddrinfo_t"), Request)
-ffi.metatype(ffi.typeof("uv_fs_t"), Request)
-
----Cancel a request
+---Stops a signal.
 ---@return string? error
-function Request:cancel()
-    return check(libuv.uv_cancel(cast("uv_req_t*", self)))
+function Signal:stop()
+    self:cache_callback(nil)
+    return check(libuv.uv_signal_stop(self))
 end
 
----Return the request type as a string
----@return string
-function Request.__tostring(self)
-    local id = libuv.uv_req_get_type(cast("uv_req_t*", self)) ---@type number
-    return ffi.string(libuv.uv_req_type_name(id))
+ffi.metatype(ffi.typeof("uv_signal_t"), { __index = Signal, __tostring = Handle.__tostring })
+
+---Creates a new signal.
+---@return Signal?
+---@return string? error
+function Loop:signal()
+    local signal = Handle.new("uv_signal_t") ---@cast signal Signal
+    return init(signal, libuv.uv_signal_init(self, signal))
 end
 
 ffi.cdef([[
@@ -520,39 +530,50 @@ ffi.cdef([[
     int uv_write(uv_write_t *req, uv_stream_t *handle, const uv_buf_t bufs[], unsigned int nbufs, uv_write_cb cb);
 ]])
 
+---Allocate a receive buffer based on suggested size
+---@param handle Handle
+---@param suggested_size number
+---@param buf Buffer
+local function alloc_buffer(handle, suggested_size, buf)
+    local cache = handle:get_cache()
+    if cache == nil then
+        buf.base = nil
+        buf.len = 0
+        return
+    end
+    if cache.buf.base == nil then
+        cache.buf.base = cast("char*", ffi.C.malloc(suggested_size))
+        if cache.buf.base == nil then
+            buf.base = nil
+            buf.len = 0
+            return
+        end
+        cache.buf.len = suggested_size
+    end
+    buf.base = cache.buf.base
+    buf.len = cache.buf.len
+end
+
 ---@class Stream: Handle
 local Stream = setmetatable({
-    ---@type ffi.cb*
-    alloc_cb = cast("uv_alloc_cb",
-        ---Allocate a receive buffer based on suggested size
-        ---@param handle Handle
-        ---@param suggested_size number
-        ---@param buf Buffer
-        function(handle, suggested_size, buf)
-            local cache = assert(handle:get_cache())
-            if cache.buf.base == nil then
-                cache.buf.base = assert(pointer(cast("char*", ffi.C.malloc(suggested_size))))
-                cache.buf.len = suggested_size
-            end
-            buf.base = cache.buf.base
-            buf.len = cache.buf.len
-        end)
+    alloc_cb = cast("uv_alloc_cb", guard(alloc_buffer)) ---@type ffi.cb*
 }, Handle)
 Stream.__index = Stream
-ffi.metatype(ffi.typeof("uv_stream_t"), { __index = Stream, __tostring = Handle.__tostring, __gc = Handle.__gc })
 
----Shutdown and close a stream
+---Shutdown the write side of a stream
 ---@param callback fun(err: string?)?
 ---@return string? error
 function Stream:shutdown(callback)
     local handle = cast("uv_stream_t*", self) ---@type Stream
-    local req = ffi.new("uv_shutdown_t")
-    local cb = self:cache_callback(cast("uv_shutdown_cb", function(_, status)
-        self:cache_callback(nil)
-        local _ = req
+    local req, cb = ffi.new("uv_shutdown_t"), nil ---@cast cb ffi.cb*
+    cb = cast("uv_shutdown_cb", guard(function(_, status) ---@type ffi.cb*
+        local _, _ = self, req
+        cb:free()
         return callback and callback(check(status))
     end))
-    return check(libuv.uv_shutdown(req, handle, cb))
+    local err = check(libuv.uv_shutdown(req, handle, cb))
+    if err then cb:free() end
+    return err
 end
 
 ---Listen for a client to connect to a stream
@@ -561,10 +582,13 @@ end
 ---@return string? error
 function Stream:listen(backlog, callback)
     local stream = cast("uv_stream_t*", self) ---@type Stream
-    local cb = self:cache_callback(cast("uv_connection_cb", function(_, status)
+    local cb = self:cache_callback(cast("uv_connection_cb", guard(function(_, status)
+        local _ = self
         return callback and callback(check(status))
-    end))
-    return check(libuv.uv_listen(stream, backlog, cb))
+    end)))
+    local err = check(libuv.uv_listen(stream, backlog, cb))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
 ---Accept a connecting client
@@ -582,22 +606,21 @@ end
 ---@return string? error
 function Stream:read_start(callback)
     local stream = cast("uv_stream_t*", self) ---@type Stream
-    local cb = self:cache_callback(cast("uv_read_cb",
-        ---Process internal read callback
-        ---@param nread number
-        ---@param buf Buffer
-        function(_, nread, buf)
-            if nread == 0 then
-                return
-            elseif nread == libuv.UV_EOF then
-                return callback and callback(nil, nil)
-            elseif nread < 0 then
-                return callback and callback(nil, get_error(nread))
-            else
-                return callback and callback(ffi.string(buf.base, nread), nil)
-            end
-        end))
-    return check(libuv.uv_read_start(stream, Stream.alloc_cb, cb))
+    local cb = self:cache_callback(cast("uv_read_cb", guard(function(_, nread, buf)
+        local _ = self
+        if nread == 0 then
+            return
+        elseif nread == libuv.UV_EOF then
+            return callback and callback(nil, nil)
+        elseif nread < 0 then
+            return callback and callback(nil, get_error(nread))
+        else
+            return callback and callback(ffi.string(buf.base, nread), nil)
+        end
+    end)))
+    local err = check(libuv.uv_read_start(stream, Stream.alloc_cb, cb))
+    if err then self:cache_callback(nil) end
+    return err
 end
 
 ---Stop reading from a stream
@@ -616,43 +639,37 @@ function Stream:write(data, callback)
     local buf = ffi.new("uv_buf_t") ---@cast buf Buffer
     buf.base = cast("char*", data)
     buf.len = #data
-    local req = ffi.new("uv_write_t")
-    local cb = self:cache_callback(cast("uv_write_cb", function(_, status)
-        self:cache_callback(nil)
-        local _, _, _ = req, buf, data
+    local req, cb = ffi.new("uv_write_t"), nil ---@cast cb ffi.cb*
+    cb = cast("uv_write_cb", guard(function(_, status) ---@type ffi.cb*
+        local _, _, _ = self, req, data
+        cb:free()
         return callback and callback(check(status))
     end))
-    return check(libuv.uv_write(req, handle, buf, 1, cb))
+    local err = check(libuv.uv_write(req, handle, buf, 1, cb))
+    if err then cb:free() end
+    return err
 end
+
+ffi.metatype(ffi.typeof("uv_stream_t"), { __index = Stream, __tostring = Handle.__tostring })
 
 ffi.cdef([[
     int uv_ip4_addr(const char *ip, int port, struct sockaddr_in *addr);
 
     int uv_tcp_init(uv_loop_t* loop, uv_tcp_t* handle);
     int uv_tcp_bind(uv_tcp_t* handle, const struct sockaddr* addr, unsigned int flags);
-    int uv_tcp_connect(uv_connect_t* req, uv_tcp_t* handle, const struct sockaddr_in* addr, uv_connect_cb cb);
+    int uv_tcp_connect(uv_connect_t* req, uv_tcp_t* handle, const struct sockaddr* addr, uv_connect_cb cb);
 ]])
 
 ---@class Tcp: Stream
 local Tcp = setmetatable({}, Stream)
-ffi.metatype(ffi.typeof("uv_tcp_t"), { __index = Tcp, __tostring = Handle.__tostring, __gc = Handle.__gc })
-
----Creates a new Tcp socket
----@return Tcp?
----@return string? error
-function Loop:tcp()
-    local tcp = Handle.new("uv_tcp_t") ---@cast tcp Tcp
-    local err = check(libuv.uv_tcp_init(self, tcp))
-    return not err and tcp or nil, err
-end
 
 ---Bind socket to an IP address and port
 ---@param host string
 ---@param port number
 ---@return string? error
 function Tcp:bind(host, port)
-    local addr = ffi.new("struct sockaddr_in")
-    local err = check(libuv.uv_ip4_addr(host, port, addr))
+    local addr = ffi.new("struct sockaddr_storage")
+    local err = check(libuv.uv_ip4_addr(host, port, cast("struct sockaddr_in*", addr)))
     if err then return err end
     return check(libuv.uv_tcp_bind(self, cast("const struct sockaddr*", addr), 0))
 end
@@ -663,15 +680,28 @@ end
 ---@param callback fun(err: string?)
 ---@return string? error
 function Tcp:connect(host, port, callback)
-    local addr = ffi.new("struct sockaddr_in")
-    check(libuv.uv_ip4_addr(host, port, addr))
-    local req = ffi.new("uv_connect_t")
-    local cb = self:cache_callback(cast("uv_connect_cb", function(_, status)
-        self:cache_callback(nil)
-        local _ = req
+    local addr = ffi.new("struct sockaddr_storage")
+    local err = check(libuv.uv_ip4_addr(host, port, cast("struct sockaddr_in*", addr)))
+    if err then return err end
+    local req, cb = ffi.new("uv_connect_t"), nil ---@cast cb ffi.cb*
+    cb = cast("uv_connect_cb", guard(function(_, status) ---@type ffi.cb*
+        local _, _ = self, req
+        cb:free()
         return callback and callback(check(status))
     end))
-    return check(libuv.uv_tcp_connect(req, self, addr, cb))
+    err = check(libuv.uv_tcp_connect(req, self, cast("const struct sockaddr*", addr), cb))
+    if err then cb:free() end
+    return err
+end
+
+ffi.metatype(ffi.typeof("uv_tcp_t"), { __index = Tcp, __tostring = Handle.__tostring })
+
+---Creates a new Tcp socket
+---@return Tcp?
+---@return string? error
+function Loop:tcp()
+    local tcp = Handle.new("uv_tcp_t") ---@cast tcp Tcp
+    return init(tcp, libuv.uv_tcp_init(self, tcp))
 end
 
 ffi.cdef([[
@@ -682,17 +712,6 @@ ffi.cdef([[
 
 ---@class Pipe: Stream
 local Pipe = setmetatable({}, Stream)
-ffi.metatype(ffi.typeof("uv_pipe_t"), { __index = Pipe, __tostring = Handle.__tostring, __gc = Handle.__gc })
-
----Creates a new Pipe
----@param ipc boolean?
----@return Pipe?
----@return string? error
-function Loop:pipe(ipc)
-    local pipe = Handle.new("uv_pipe_t") ---@cast pipe Pipe
-    local err = check(libuv.uv_pipe_init(self, pipe, ipc and 1 or 0))
-    return not err and pipe or nil, err
-end
 
 ---Bind pipe to a local path
 ---@param name string
@@ -705,13 +724,24 @@ end
 ---@param name string
 ---@param callback fun(err: string?)
 function Pipe:connect(name, callback)
-    local req = ffi.new("uv_connect_t")
-    local cb = self:cache_callback(cast("uv_connect_cb", function(_, status)
-        self:cache_callback(nil)
-        local _ = req
+    local req, cb = ffi.new("uv_connect_t"), nil ---@cast cb ffi.cb*
+    cb = cast("uv_connect_cb", guard(function(_, status) ---@type ffi.cb*
+        local _, _, _ = self, req, name
+        cb:free()
         return callback and callback(check(status))
     end))
     libuv.uv_pipe_connect(req, self, name, cb)
+end
+
+ffi.metatype(ffi.typeof("uv_pipe_t"), { __index = Pipe, __tostring = Handle.__tostring })
+
+---Creates a new Pipe
+---@param ipc boolean?
+---@return Pipe?
+---@return string? error
+function Loop:pipe(ipc)
+    local pipe = Handle.new("uv_pipe_t") ---@cast pipe Pipe
+    return init(pipe, libuv.uv_pipe_init(self, pipe, ipc and 1 or 0))
 end
 
 ffi.cdef([[
@@ -783,6 +813,18 @@ ffi.cdef([[
     uv_stat_t *uv_fs_get_statbuf(uv_fs_t *req);
 ]])
 
+Loop.UV_DIRENT_UNKNOWN = tonumber(libuv.UV_DIRENT_UNKNOWN)
+Loop.UV_DIRENT_FILE = tonumber(libuv.UV_DIRENT_FILE)
+Loop.UV_DIRENT_DIR = tonumber(libuv.UV_DIRENT_DIR)
+Loop.UV_DIRENT_LINK = tonumber(libuv.UV_DIRENT_LINK)
+Loop.UV_DIRENT_FIFO = tonumber(libuv.UV_DIRENT_FIFO)
+Loop.UV_DIRENT_SOCKET = tonumber(libuv.UV_DIRENT_SOCKET)
+Loop.UV_DIRENT_CHAR = tonumber(libuv.UV_DIRENT_CHAR)
+Loop.UV_DIRENT_BLOCK = tonumber(libuv.UV_DIRENT_BLOCK)
+Loop.O_RDONLY = tonumber(libuv.O_RDONLY)
+Loop.O_WRONLY = tonumber(libuv.O_WRONLY)
+Loop.O_RDWR = tonumber(libuv.O_RDWR)
+
 ---@class Dirent: ffi.cdata*
 ---@field type number|ffi.cdata*
 ---@field name string|ffi.cdata*
@@ -800,7 +842,7 @@ ffi.cdef([[
 ---@return string? error
 function Loop:fs_scandir(path, callback)
     local req, cb = ffi.new("uv_fs_t"), nil ---@cast cb ffi.cb*
-    cb = cast("uv_fs_cb", function(_) ---@type ffi.cb*
+    cb = cast("uv_fs_cb", guard(function(_) ---@type ffi.cb*
         local entries = nil
         local err = check(libuv.uv_fs_get_result(req))
         if not err then
@@ -813,11 +855,13 @@ function Loop:fs_scandir(path, callback)
                 })
             end
         end
-        libuv.uv_fs_req_cleanup(req);
+        libuv.uv_fs_req_cleanup(req)
         cb:free()
         return callback and callback(entries, err)
-    end)
-    return check(libuv.uv_fs_scandir(self, req, path, 0, cb))
+    end))
+    local err = check(libuv.uv_fs_scandir(self, req, path, 0, cb))
+    if err then cb:free() end
+    return err
 end
 
 ---Check if fs_stat st_mode is a directory
@@ -840,34 +884,39 @@ end
 ---@return string? error
 function Loop:fs_stat(path, callback)
     local req, cb = ffi.new("uv_fs_t"), nil ---@cast cb ffi.cb*
-    cb = cast("uv_fs_cb", function(_) ---@type ffi.cb*
+    cb = cast("uv_fs_cb", guard(function(_) ---@type ffi.cb*
         local mode = nil
         local err = check(libuv.uv_fs_get_result(req))
         if not err then
-            local stat = libuv.uv_fs_get_statbuf(req); ---@type Stat
+            local stat = libuv.uv_fs_get_statbuf(req) ---@type Stat
             mode = tonumber(stat.st_mode)
         end
-        libuv.uv_fs_req_cleanup(req);
+        libuv.uv_fs_req_cleanup(req)
         cb:free()
         return callback and callback(mode, err)
-    end)
-    return check(libuv.uv_fs_stat(self, req, path, cb))
+    end))
+    local err = check(libuv.uv_fs_stat(self, req, path, cb))
+    if err then cb:free() end
+    return err
 end
 
 ---Open a file
 ---@param path string path to file
 ---@param callback fun(fd: number?, err: string?)
+---@param flags number? open flags (defaults to O_RDONLY)
 ---@return string? error
-function Loop:fs_open(path, callback)
+function Loop:fs_open(path, callback, flags)
     local req, cb = ffi.new("uv_fs_t"), nil ---@cast cb ffi.cb*
-    cb = cast("uv_fs_cb", function(_) ---@type ffi.cb*
+    cb = cast("uv_fs_cb", guard(function(_) ---@type ffi.cb*
         local result = libuv.uv_fs_get_result(req) ---@type number
         local err = check(result)
-        libuv.uv_fs_req_cleanup(req);
+        libuv.uv_fs_req_cleanup(req)
         cb:free()
         return callback and callback(not err and tonumber(result) or nil, err)
-    end)
-    return check(libuv.uv_fs_open(self, req, path, libuv.O_RDWR, 0, cb))
+    end))
+    local err = check(libuv.uv_fs_open(self, req, path, flags or libuv.O_RDONLY, 0, cb))
+    if err then cb:free() end
+    return err
 end
 
 ---Close a file
@@ -876,13 +925,15 @@ end
 ---@return string? error
 function Loop:fs_close(fd, callback)
     local req, cb = ffi.new("uv_fs_t"), nil ---@cast cb ffi.cb*
-    cb = cast("uv_fs_cb", function(_) ---@type ffi.cb*
+    cb = cast("uv_fs_cb", guard(function(_) ---@type ffi.cb*
         local err = check(libuv.uv_fs_get_result(req))
-        libuv.uv_fs_req_cleanup(req);
+        libuv.uv_fs_req_cleanup(req)
         cb:free()
         return callback and callback(err)
-    end)
-    return check(libuv.uv_fs_close(self, req, fd, cb))
+    end))
+    local err = check(libuv.uv_fs_close(self, req, fd, cb))
+    if err then cb:free() end
+    return err
 end
 
 ---Read the entire contents of a file
@@ -891,25 +942,33 @@ end
 ---@return string? error
 function Loop:fs_read(fd, callback)
     local offset, contents = 0, {}
+    local size = 65536
+    local base = ffi.new("char[?]", size)
     local buf = ffi.new("uv_buf_t") ---@cast buf Buffer
-    buf.len = 1024
-    buf.base = ffi.new("char[?]", buf.len)
+    buf.base = base
+    buf.len = size
     local req, cb = ffi.new("uv_fs_t"), nil ---@cast cb ffi.cb*
-    cb = cast("uv_fs_cb", function(_) ---@type ffi.cb*
-        local result = libuv.uv_fs_get_result(req) ---@type number
-        libuv.uv_fs_req_cleanup(req);
+    cb = cast("uv_fs_cb", guard(function(_) ---@type ffi.cb*
+        local _, _ = base, buf
+        local result = assert(tonumber(libuv.uv_fs_get_result(req)))
+        libuv.uv_fs_req_cleanup(req)
         if result > 0 then
-            table.insert(contents, ffi.string(buf.base, result))
+            table.insert(contents, ffi.string(base, result))
             offset = offset + result
-            libuv.uv_fs_read(self, req, fd, buf, 1, offset, cb)
-            return -- keep reading
+            local next_result = libuv.uv_fs_read(self, req, fd, buf, 1, offset, cb) ---@type number
+            if next_result >= 0 then return end -- keep reading
+            result = next_result
         end
         cb:free()
         local err = check(result)
         return callback and callback(not err and table.concat(contents) or nil, err)
-    end)
-    return check(libuv.uv_fs_read(self, req, fd, buf, 1, offset, cb))
+    end))
+    local err = check(libuv.uv_fs_read(self, req, fd, buf, 1, offset, cb))
+    if err then cb:free() end
+    return err
 end
+
+ffi.metatype(ffi.typeof("uv_loop_t"), { __index = Loop })
 
 local loop = libuv.uv_default_loop() ---@type Loop
 return loop

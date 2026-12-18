@@ -73,13 +73,13 @@ local function read_file(local_path)
 
     ---@diagnostic disable-next-line: redefined-local
     local contents, err = a.wait(read(fd)) ---@type string?, string?
+    local close_err = a.wait(close(fd))
     if not contents and err then
         return Response(err, "text/plain", 500)
     end
 
-    err = a.wait(close(fd))
-    if err then
-        return Response(err, "text/plain", 500)
+    if close_err then
+        return Response(close_err, "text/plain", 500)
     end
 
     return Response(contents, "text/plain")
@@ -130,6 +130,7 @@ while true do
     if err then
         print("restarting server due to error: ", err)
         loop:shutdown()
+        loop:run()
     else
         os.exit(ok and 0 or 1)
     end
