@@ -7,19 +7,17 @@ objc.loadFramework("CoreBluetooth")
 local ffi = require("ffi")
 ffi.cdef("void NSLog(id, ...);")
 
--- utilities
-local function NSString(str) return objc.NSString:stringWithUTF8String(str) end
+-- utilities (Lua strings convert to NSString in messages, but NSLog is a plain C function)
 local function NSInteger(int) return ffi.new("NSInteger", int) end
-local function BOOL(bool) return ffi.new("BOOL", bool and 1 or 0) end
-local function CBUUID(str) return objc.CBUUID:UUIDWithString(NSString(str)) end
-local function NSLog(str, ...) ffi.C.NSLog(NSString(str), ...) end
+local function CBUUID(str) return objc.CBUUID:UUIDWithString(str) end
+local function NSLog(str, ...) ffi.C.NSLog(objc.NSString:stringWithUTF8String(str), ...) end
 local function NSData(bytes)
-    return objc.NSData:dataWithBytes_length(
-        objc.cast("const void*", ffi.new("uint8_t[?]", #bytes, bytes)), NSInteger(#bytes))
+    local buffer = ffi.new("uint8_t[?]", #bytes, bytes) -- kept alive until NSData has copied it
+    return objc.NSData:dataWithBytes_length(buffer, #bytes)
 end
 
 -- constants
-local NSDefaultRunLoopMode = NSString("kCFRunLoopDefaultMode")
+local NSDefaultRunLoopMode = "kCFRunLoopDefaultMode"
 
 -- CoreBluetooth constants from https://github.com/brettchien/PyBLEWrapper/blob/master/pyble/osx/IOBluetooth.py
 local CBCentralManagerStateUnkown = NSInteger(0)
@@ -29,14 +27,14 @@ local CBCentralManagerStateUnauthorized = NSInteger(3)
 local CBCentralManagerStatePoweredOff = NSInteger(4)
 local CBCentralManagerStatePoweredOn = NSInteger(5)
 
-local CBAdvertisementDataLocalNameKey = NSString("kCBAdvDataLocalName")
-local CBAdvertisementDataManufacturerDataKey = NSString("kCBAdvDataManufacturerData")
-local CBAdvertisementDataServiceDataKey = NSString("kCBAdvDataServiceData")
-local CBAdvertisementDataServiceUUIDsKey = NSString("kCBAdvDataServiceUUIDs")
-local CBAdvertisementDataOverflowServiceUUIDsKey = NSString("kCBAdvDataOverflowService")
-local CBAdvertisementDataTxPowerLevelKey = NSString("kCBAdvDataTxPowerLevel")
-local CBAdvertisementDataIsConnectable = NSString("kCBAdvDataIsConnectable")
-local CBAdvertisementDataSolicitedServiceUUIDsKey = NSString("kCBAdvDataSolicitedServiceUUIDs")
+local CBAdvertisementDataLocalNameKey = "kCBAdvDataLocalName"
+local CBAdvertisementDataManufacturerDataKey = "kCBAdvDataManufacturerData"
+local CBAdvertisementDataServiceDataKey = "kCBAdvDataServiceData"
+local CBAdvertisementDataServiceUUIDsKey = "kCBAdvDataServiceUUIDs"
+local CBAdvertisementDataOverflowServiceUUIDsKey = "kCBAdvDataOverflowService"
+local CBAdvertisementDataTxPowerLevelKey = "kCBAdvDataTxPowerLevel"
+local CBAdvertisementDataIsConnectable = "kCBAdvDataIsConnectable"
+local CBAdvertisementDataSolicitedServiceUUIDsKey = "kCBAdvDataSolicitedServiceUUIDs"
 
 local CBCharacteristicWriteWithResponse = NSInteger(0)
 local CBCharacteristicWriteWithoutResponse = NSInteger(1)
@@ -54,11 +52,12 @@ local run = false -- main runloop flag
 
 local function didUpdateState(cb)
     return function(id, sel, central)
-        if (central.state == CBCentralManagerStatePoweredOn) then
+        local state = central:state()
+        if state == CBCentralManagerStatePoweredOn then
             NSLog("Central manager powered on")
             return cb and cb(central:retain())
         else
-            NSLog("Central manager state: %d", central.state)
+            NSLog("Central manager state: %ld", state)
             return cb and cb(nil)
         end
     end
@@ -68,7 +67,7 @@ local function didDiscoverPeripheral(cb)
     return function(id, sel, central, peripheral, advertisement_data, rssi)
         NSLog("Discovered: %@", peripheral)
         local mfg_data = advertisement_data:objectForKey(CBAdvertisementDataManufacturerDataKey) -- NSData*
-        if mfg_data and mfg_data:isEqualToData(ManufacturerData) == BOOL(true) then
+        if mfg_data and mfg_data:isEqualToData(ManufacturerData) then
             NSLog("Discovered Switchbot with manufacturer data %@", mfg_data)
             central:stopScan()
             return cb and cb(peripheral:retain())
@@ -78,7 +77,7 @@ end
 
 local function didConnectPeripheral(cb)
     return function(id, sel, central, peripheral)
-        NSLog("Connected to peripheral: %@", peripheral.name)
+        NSLog("Connected to peripheral: %@", peripheral:name())
         return cb and cb(true)
     end
 end
@@ -92,46 +91,45 @@ end
 
 local function didDisconnectPeripheral(cb)
     return function(id, sel, central, peripheral, error)
-        if objc.ptr(error) then
+        if error then
             NSLog("Error disconnecting from peripheral: %@", error)
-            return cb and cb(false)
         else
             NSLog("Disconnected from peripheral")
-            return cb and cb(true)
         end
+        if cb then return cb(error == nil) end
         run = false -- stop run loop if no waiting callback
     end
 end
 
 local function didDiscoverServices(cb)
     return function(id, sel, peripheral, error)
-        if objc.ptr(error) then
+        if error then
             NSLog("Error discovering services: %@", error)
             return cb and cb(nil)
         end
 
-        local service = peripheral.services:objectAtIndex(0)
-        NSLog("Discovered service: %@", service.UUID)
+        local service = peripheral:services():objectAtIndex(0)
+        NSLog("Discovered service: %@", service:UUID())
         return cb and cb(service:retain())
     end
 end
 
 local function didDiscoverCharacteristics(cb)
     return function(id, sel, peripheral, service, error)
-        if objc.ptr(error) then
+        if error then
             NSLog("Error discovering characteristics: %@", error)
             return cb and cb(nil)
         end
 
-        local characteristic = service.characteristics:objectAtIndex(0)
-        NSLog("Discovered characteristic %@", characteristic.UUID)
+        local characteristic = service:characteristics():objectAtIndex(0)
+        NSLog("Discovered characteristic %@", characteristic:UUID())
         return cb and cb(characteristic:retain())
     end
 end
 
 local function didWriteValueForCharacteristic(cb)
     return function(id, sel, peripheral, characteristic, error)
-        if objc.ptr(error) then
+        if error then
             NSLog("Write to characteristic: %@", error)
             return cb and cb(false)
         else
@@ -266,7 +264,7 @@ local Ble = {
         seconds = ffi.new("double", seconds)
         local selector = objc.SEL("timerFireMethod:")
         objc.NSTimer:scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(seconds, target, selector, nil,
-            BOOL(false))
+            false)
     end)
 }
 
@@ -299,6 +297,6 @@ a.run(main())
 
 local run_loop = objc.NSRunLoop:currentRunLoop()
 local distant_future = objc.NSDate:distantFuture()
-while run == true and run_loop:runMode_beforeDate(NSDefaultRunLoopMode, distant_future) == BOOL(true) do end
+while run and run_loop:runMode_beforeDate(NSDefaultRunLoopMode, distant_future) do end
 
 NSLog("Done")

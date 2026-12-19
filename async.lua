@@ -1,21 +1,25 @@
+-- Lua 5.2+ compat API without patching the global table library
+local pack = table.pack or function(...) return { n = select("#", ...), ... } end
+local unpack = table.unpack or unpack ---@diagnostic disable-line: deprecated
+
 ---Converts a function into a task. This task can await other futures
 ---internally. The returned task is a future that can be awaited.
 ---@param fn function A function that is not run until the task is polled
 ---@return function A task with a poll function that calls cb when finished
 local function async(fn)
     return function(...)
-        local params = table.pack(...)
+        local params = pack(...)
         local thread = coroutine.create(function()
-            return fn(table.unpack(params, 1, params.n))
+            return fn(unpack(params, 1, params.n))
         end)
 
         return function(cb)
             local poll = nil
             poll = function(...)
-                local result = table.pack(coroutine.resume(thread, ...))
+                local result = pack(coroutine.resume(thread, ...))
                 if not result[1] then error(result[2]) end
                 if coroutine.status(thread) == "dead" then
-                    return cb and cb(table.unpack(result, 2, result.n))
+                    return cb and cb(unpack(result, 2, result.n))
                 else
                     return result[2](poll)
                 end
@@ -31,10 +35,10 @@ end
 ---@return function A future that completes when the callback is called
 local function wrap(fn)
     return function(...)
-        local params = table.pack(...)
+        local params = pack(...)
         return function(cb)
             table.insert(params, params.n + 1, cb)
-            return fn(table.unpack(params, 1, params.n + 1))
+            return fn(unpack(params, 1, params.n + 1))
         end
     end
 end
@@ -52,11 +56,11 @@ local function gather(futures)
 
         for i, future in ipairs(futures) do
             future(function(...)
-                local params = table.pack(...)
+                local params = pack(...)
                 results[i] = params.n <= 1 and params[1] or params
                 finished = finished + 1
                 if finished == total then
-                    return cb and cb(table.unpack(results))
+                    return cb and cb(unpack(results))
                 end
             end)
         end
@@ -76,7 +80,7 @@ local function select(futures)
                 if finished then return end
                 finished = true
                 local results = {} ---@type any[]
-                local params = table.pack(...)
+                local params = pack(...)
                 results[i] = params.n <= 1 and params[1] or params
                 return cb and cb(results)
             end)

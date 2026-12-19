@@ -4,7 +4,7 @@ local objc = require("objc")
 local ffi = require("ffi")
 local bit = require("bit")
 
--- Foundation types
+-- AppKit types (struct tags must match the runtime type encoding, e.g. {NSEdgeInsets=dddd})
 ffi.cdef([[
 typedef struct NSEdgeInsets {
     CGFloat top;
@@ -12,10 +12,6 @@ typedef struct NSEdgeInsets {
     CGFloat bottom;
     CGFloat right;
 } NSEdgeInsets;
-typedef struct NSRange {
-    NSUInteger location;
-    NSUInteger length;
-} NSRange;
 ]])
 
 -- AppKit constants
@@ -37,21 +33,14 @@ local NSStackViewGravityTrailing = ffi.new("NSInteger", 3)
 local NSUserInterfaceLayoutOrientationHorizontal = ffi.new("NSInteger", 0) ---@diagnostic disable-line: unused-local
 local NSUserInterfaceLayoutOrientationVertical = ffi.new("NSInteger", 1)
 
-local NO = ffi.new("BOOL", 0)
-local YES = ffi.new("BOOL", 1)
-
 local button_action_selector = "buttonClicked:"
-
-local function NSStr(str)
-    return objc.NSString:stringWithUTF8String(str)
-end
 
 local scrollView = nil -- forward declaration
 
 local function appendString(str)
-    local textView = assert(scrollView).documentView ---@type id
-    local contents = textView.string ---@type id
-    textView.string = contents:stringByAppendingString(NSStr("\n" .. str))
+    local textView = assert(scrollView):documentView() ---@type id
+    local contents = textView:string() ---@type id
+    textView.string = contents:stringByAppendingString("\n" .. str)
     textView:scrollToEndOfDocument(textView)
 end
 
@@ -60,19 +49,19 @@ objc.loadFramework("AppKit")
 local pool = objc.NSAutoreleasePool:alloc():init() ---@type id
 
 local NSApp = objc.NSApplication:sharedApplication() ---@type id
-assert(NSApp:setActivationPolicy(NSApplicationActivationPolicyRegular) == YES)
+assert(NSApp:setActivationPolicy(NSApplicationActivationPolicyRegular))
 
 local AppDelegateClass = objc.newClass("AppDelegate")
-objc.addMethod(AppDelegateClass, "applicationShouldTerminateAfterLastWindowClosed:", "B@:",
-    function(self, _cmd)
+objc.addMethod(AppDelegateClass, "applicationShouldTerminateAfterLastWindowClosed:", "B@:@",
+    function(self, _cmd, sender)
         print("last window closed")
-        return YES
+        return true
     end)
 
 local i = 1
 objc.addMethod(AppDelegateClass, button_action_selector, "v@:@",
     function(self, _cmd, sender)
-        local title = ffi.string(sender.title:UTF8String())
+        local title = ffi.string(sender:title():UTF8String())
         print(title .. " clicked")
         appendString("line " .. tostring(i))
         i = i + 1
@@ -92,14 +81,12 @@ local appMenu = objc.NSMenu:alloc():init() ---@type id
 appMenu:autorelease()
 
 ---@type id
-local quitMenuItem = objc.NSMenuItem:alloc():initWithTitle_action_keyEquivalent(NSStr("Quit"), "terminate:",
-    NSStr("q"))
+local quitMenuItem = objc.NSMenuItem:alloc():initWithTitle_action_keyEquivalent("Quit", "terminate:", "q")
 quitMenuItem:autorelease()
 appMenu:addItem(quitMenuItem)
 
 ---@type id
-local closeMenuItem = objc.NSMenuItem:alloc():initWithTitle_action_keyEquivalent(NSStr("Close"), "performClose:",
-    NSStr("w"))
+local closeMenuItem = objc.NSMenuItem:alloc():initWithTitle_action_keyEquivalent("Close", "performClose:", "w")
 closeMenuItem:autorelease()
 appMenu:addItem(closeMenuItem)
 
@@ -113,12 +100,12 @@ local styleMask = bit.bor(NSWindowStyleMaskTitled, NSWindowStyleMaskClosable,
 ---@type id
 ---@diagnostic enable: param-type-mismatch
 local window = objc.NSWindow:alloc():initWithContentRect_styleMask_backing_defer(rect, styleMask,
-    NSBackingStoreBuffered, NO)
+    NSBackingStoreBuffered, false)
 window:autorelease()
 
 local textField = objc.NSTextField:alloc():init() ---@type id
-textField.placeholderString = NSStr("Enter Lua Code...")
-local button = objc.NSButton:buttonWithTitle_target_action(NSStr("Eval"), appDelegate, button_action_selector) ---@type id
+textField.placeholderString = "Enter Lua Code..."
+local button = objc.NSButton:buttonWithTitle_target_action("Eval", appDelegate, button_action_selector) ---@type id
 
 local hStack = objc.NSStackView:alloc():init() ---@type id
 hStack:autorelease()
@@ -126,7 +113,8 @@ hStack:addView_inGravity(textField, NSStackViewGravityLeading)
 hStack:addView_inGravity(button, NSStackViewGravityTrailing)
 
 scrollView = objc.NSTextView:scrollableTextView() ---@type id
-scrollView.documentView.editable = NO
+local documentView = scrollView:documentView() ---@type id
+documentView.editable = false
 scrollView:autorelease()
 
 local vStack = objc.NSStackView:alloc():init() ---@type id
@@ -138,7 +126,7 @@ vStack:addView_inGravity(hStack, NSStackViewGravityBottom)
 
 window.contentView = vStack
 
-window:setTitle(NSStr("LuaREPL"))
+window:setTitle("LuaREPL")
 window:makeKeyAndOrderFront(window)
 
 print("starting runloop")
