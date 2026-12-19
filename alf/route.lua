@@ -1,6 +1,9 @@
 local class = require("pl.class")
 local stringx = require("pl.stringx")
 
+local pack = table.pack or function(...) return { n = select("#", ...), ... } end
+local unpack = table.unpack or unpack ---@diagnostic disable-line: deprecated
+
 -- Converter is not optional!
 local PARAMETER_PATTERN = "{([a-zA-Z_][a-zA-Z0-9_]*)(:[a-zA-Z_][a-zA-Z0-9_]*)}"
 
@@ -92,7 +95,7 @@ end
 ---@param request Request
 ---@return Response
 function Route:run(request)
-    local raw_parameters = table.pack(string.match(request.path, self.path_pattern)) ---@type string[]
+    local raw_parameters = pack(string.match(request.path, self.path_pattern)) ---@type string[]
 
     local parameters = {} ---@type any[]
     for i, converter_type in ipairs(self.converters) do
@@ -100,7 +103,7 @@ function Route:run(request)
         table.insert(parameters, transformer and transformer(raw_parameters[i]) or raw_parameters[i])
     end
 
-    return self.controller(request, table.unpack(parameters))
+    return self.controller(request, unpack(parameters))
 end
 
 return Route

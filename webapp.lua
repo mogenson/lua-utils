@@ -12,6 +12,9 @@ local Response = require("alf.response")
 local Route = require("alf.route")
 local Server = require("alf.server")
 
+local pack = table.pack or function(...) return { n = select("#", ...), ... } end
+local unpack = table.unpack or unpack ---@diagnostic disable-line: deprecated
+
 ---Sleep current async task until time has elapsed
 ---@param ms number duration in milliseconds
 ---@param cb fun()
@@ -100,7 +103,7 @@ end
 ---@param request Request
 ---@return Response
 local function arrivals(request) ---@diagnostic disable-line:unused-local
-    local times = table.pack(a.wait(a.gather({
+    local times = pack(a.wait(a.gather({
         -- Teele Square
         eta("87", 2576),
         eta("88", 2576),
@@ -129,7 +132,7 @@ Davis Square
     Red line: %s min
 Kendall Square
     Red line: %s min
-]]):format(table.unpack(seq(times)
+]]):format(unpack(seq(times)
             :map(json.decode)
             ---@diagnostic disable-next-line: no-unknown
             :map(function(data) return data.data[1].attributes.arrival_time or "" end)
