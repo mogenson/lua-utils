@@ -318,14 +318,15 @@ describe("pipe", function()
         os.execute(string.format("rm -f %s", name))
 
         local main = a.sync(function()
-            return a.wait(a.select({ server(), client() }))
+            local _, number = a.wait(a.gather({ server(), client() })) ---@type nil, integer
+            return number
         end)
 
         local result = nil
         main()(function(x) result = x end)
         loop:run()
 
-        assert.are.equal(count, (result or {})[2])
+        assert.are.equal(count, result)
     end)
 
     it("supports read, write, and second read without re-arming", function()
@@ -494,14 +495,15 @@ describe("socket", function()
         end)
 
         local main = a.sync(function()
-            return a.wait(a.select({ server(), client() }))
+            local _, number = a.wait(a.gather({ server(), client() })) ---@type nil, integer
+            return number
         end)
 
         local result = nil
         a.run(main(), function(x) result = x end)
         loop:run()
 
-        assert.are.equal(count, (result or {})[2])
+        assert.are.equal(count, result)
     end)
 
     it("supports read, write, and second read without re-arming", function()
