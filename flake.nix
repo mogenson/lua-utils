@@ -2,11 +2,22 @@
   description = "LuaJIT development environment for lua-utils";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    lua-async.url = "github:mogenson/lua-async";
+    luajit-libuv.url = "github:mogenson/luajit-libuv";
+    luajit-libcurl.url = "github:mogenson/luajit-libcurl";
+    luajit-objc.url = "github:mogenson/luajit-objc";
   };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      lua-async,
+      luajit-libuv,
+      luajit-libcurl,
+      luajit-objc,
+    }:
     let
       systems = [
         "aarch64-darwin"
@@ -44,11 +55,18 @@
             '';
           };
 
-          lua = pkgs.luajit.withPackages (p: [
-            p.busted
-            p.penlight
-            json-lua
-          ]);
+          lua = pkgs.luajit.withPackages (
+            p:
+            [
+              p.busted
+              p.penlight
+              json-lua
+              lua-async.packages.${system}.default
+              luajit-libuv.packages.${system}.default
+              luajit-libcurl.packages.${system}.default
+            ]
+            ++ pkgs.lib.optional (system == "aarch64-darwin") luajit-objc.packages.${system}.default
+          );
           libPath = pkgs.lib.makeLibraryPath [
             pkgs.curl
             pkgs.libuv
