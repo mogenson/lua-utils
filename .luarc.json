@@ -15,7 +15,8 @@
       "definitions"
     ],
     "ignoreDir": [
-      ".busted"
+      ".busted",
+      ".direnv"
     ]
   },
   "files.associations": {
