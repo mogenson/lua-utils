@@ -3,3 +3,4 @@
 *.download
 *.dylib
 definitions/pl
+!.direnv/lua-libs/
