@@ -88,6 +88,12 @@
               mkdir -p definitions
               ln -sfn ${pl-definitions}/library/pl definitions/pl
 
+              mkdir -p .direnv/lua-libs
+              ln -sfn ${lua-async.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/async.lua .direnv/lua-libs/async.lua
+              ln -sfn ${luajit-libuv.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/libuv.lua .direnv/lua-libs/libuv.lua
+              ln -sfn ${luajit-libcurl.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/libcurl.lua .direnv/lua-libs/libcurl.lua
+              ${pkgs.lib.optionalString (system == "aarch64-darwin") "ln -sfn ${luajit-objc.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/objc.lua .direnv/lua-libs/objc.lua"}
+
               echo "Using LuaJIT version: $(luajit -v) with lib path: $DYLD_LIBRARY_PATH"
             '';
           };

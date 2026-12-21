@@ -12,11 +12,13 @@
     "library": [
       "${3rd}/busted/library",
       "${3rd}/luassert/library",
-      "definitions"
+      "definitions",
+      ".direnv/lua-libs"
     ],
     "ignoreDir": [
       ".busted",
-      ".direnv"
+      ".direnv/flake-inputs",
+      ".direnv/bin"
     ]
   },
   "files.associations": {
