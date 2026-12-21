@@ -79,11 +79,11 @@
         "nixpkgs": "nixpkgs_5"
       },
       "locked": {
-        "lastModified": 1797866479,
-        "narHash": "sha256-ejU/xe2OZdhYquRtiH1/DHQGEa2kngn/1jbeVZ6hH9g=",
+        "lastModified": 1797868722,
+        "narHash": "sha256-cNRLCMt4A5DGnwhlLX6/I649AMrZejITPfBFehlN2pY=",
         "owner": "mogenson",
         "repo": "luajit-libcurl",
-        "rev": "bfa26cde39ca71e91513c2c2cc1e5d418178b7ac",
+        "rev": "abcc6c780689c7a671599409c561eeb64c118825",
         "type": "github"
       },
       "original": {
