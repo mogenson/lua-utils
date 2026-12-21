@@ -146,6 +146,14 @@ Kendall Square
     )
 end
 
+---Cancel requests in flight, then close every libuv handle. A handler awaiting a
+---cancelled request may fail, so report that instead of raising.
+local function stop_all()
+    local ok, err = pcall(curl.shutdown)
+    if not ok then print("error while cancelling requests: ", err) end
+    loop:shutdown()
+end
+
 ---Shutdown the server
 ---@param request Request
 ---@return Response
@@ -155,7 +163,7 @@ local function shutdown(request) ---@diagnostic disable-line:unused-local
     response.send = function(self, sender)
         send(self, sender)
         print("goodbye")
-        loop:shutdown() -- shutdown after response is sent
+        stop_all() -- shutdown after response is sent
     end
     return response
 end
@@ -187,7 +195,7 @@ while true do
     local ok, err = server:serve(host, port)
     if err then
         print("restarting server due to error: ", err)
-        loop:shutdown()
+        stop_all()
         loop:run()
     else
         os.exit(ok and 0 or 1)
