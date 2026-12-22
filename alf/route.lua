@@ -9,14 +9,23 @@ local PARAMETER_PATTERN = "{([a-zA-Z_][a-zA-Z0-9_]*)(:[a-zA-Z_][a-zA-Z0-9_]*)}"
 
 local CONVERTER_PATTERNS = {
     -- string should include any character except a slash.
-    string = "([^/]*)",
-    int = "(%-?%d*)",
-    number = "(%-?%d*%.?%d*)"
+    string = "([^/]+)",
+    int = "(%-?%d+)",
+    number = "(%-?%d*%.?%d+)",
+    -- path matches the rest of the path, including slashes, and may be empty.
+    path = "(.*)",
 }
 local CONVERTER_TRANSFORMS = {
-    int = math.floor,
+    int = tonumber,
     number = tonumber,
 }
+
+---Escape a literal part of a path template so it only matches itself
+---@param literal string
+---@return string
+local function escape(literal)
+    return (literal:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
 
 ---Make a pattern that matches the path template
 ---@param path string a path template
@@ -33,7 +42,7 @@ local function make_path_matcher(path)
         local parameter_start, parameter_end = path:find(PARAMETER_PATTERN, index)
         if parameter_start then
             -- Include any literal characters before the parameter.
-            pattern = pattern .. path:sub(index, parameter_start - 1)
+            pattern = pattern .. escape(path:sub(index, parameter_start - 1))
 
             ---@type number?, string?
             local _, converter = path:match(PARAMETER_PATTERN, parameter_start)
@@ -49,7 +58,7 @@ local function make_path_matcher(path)
             index = parameter_end + 1
         else
             -- No parameters. Capture any remaining portion.
-            pattern = pattern .. path:sub(index)
+            pattern = pattern .. escape(path:sub(index))
             break
         end
     end
@@ -67,7 +76,8 @@ local Route = class()
 
 ---A route to an individual controller
 ---A route is used to connect an incoming request to the responsible controller.
----@param path string A path template
+---@param path string A path template: literal text and {name:type} parameters, where type
+---is string, int, number or path. Literal text is matched exactly.
 ---@param controller function A controller function
 ---@param methods string[] A list of methods that the controller can handle (default: {"GET"})
 function Route:_init(path, controller, methods)

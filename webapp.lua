@@ -154,10 +154,20 @@ local function stop_all()
     loop:shutdown()
 end
 
+local host = "127.0.0.1"
+local port = 8000
+
 ---Shutdown the server
 ---@param request Request
 ---@return Response
-local function shutdown(request) ---@diagnostic disable-line:unused-local
+local function shutdown(request)
+    -- only this app's own page may shut the server down, not any other web page
+    local authority = ("%s:%d"):format(host, port)
+    local origin = request.headers["origin"]
+    if request.headers["host"] ~= authority or (origin and origin ~= "http://" .. authority) then
+        return Response.error(403)
+    end
+
     local response = Response() ---@type Response
     local send = response.send
     response.send = function(self, sender)
@@ -183,8 +193,6 @@ local routes = {
 }
 local app = Application(routes)
 local server = Server(app)
-local host = "127.0.0.1"
-local port = 8000
 
 -- open web browser
 local command = jit.os == "OSX" and "open" or jit.os == "Linux" and "termux-open-url" or "echo"

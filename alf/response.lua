@@ -22,6 +22,7 @@ local http_status = {
     [305] = "305 Use Proxy",
     [306] = "306 (Unused)",
     [307] = "307 Temporary Redirect",
+    [308] = "308 Permanent Redirect", -- RFC7538
     -- 4xx - https://httpwg.org/specs/rfc7231.html#status.4xx
     [400] = "400 Bad Request",
     [401] = "401 Unauthorized", -- RFC7235
@@ -41,7 +42,10 @@ local http_status = {
     [415] = "415 Unsupported Media Type",
     [416] = "416 Range Not Satisfiable", -- RFC7233
     [417] = "417 Expectation Failed",
+    [422] = "422 Unprocessable Content",
     [426] = "426 Upgrade Required",
+    [429] = "429 Too Many Requests",               -- RFC6585
+    [431] = "431 Request Header Fields Too Large", -- RFC6585
     -- 5xx - https://httpwg.org/specs/rfc7231.html#status.5xx
     [500] = "500 Internal Server Error",
     [501] = "501 Not Implemented",
@@ -55,14 +59,16 @@ local http_status = {
 ---@field content string
 ---@field content_type string
 ---@field status_code number
----@field headers {[string]: string}[]
+---@field headers { [string]: string }
+---@field class_of fun(self: any, obj: any): boolean
+---@operator call(...): Response
 local Response = class()
 
 ---An HTTP response
 ---@param content string|Html|nil The content to return over the wire (default: "")
----@param content_type string The type of content data (default: "text/html")
----@param status_code number The status code (default: 200)
----@param headers table HTTP headers (default: {})
+---@param content_type string? The type of content data (default: "text/plain")
+---@param status_code number? The status code (default: 200)
+---@param headers { [string]: string }? Extra HTTP headers (default: {})
 function Response:_init(content, content_type, status_code, headers)
     self.content = tostring(content or "") -- convert Html to string
     self.content_type = content_type or "text/plain"
@@ -70,17 +76,56 @@ function Response:_init(content, content_type, status_code, headers)
     self.headers = headers or {}
 end
 
----Send the response data
+---A plain text response whose content is the reason phrase of the status code
+---@param status_code number
+---@return Response
+function Response.error(status_code)
+    local status = http_status[status_code]
+    return Response(status and status:sub(5) or "Error", "text/plain", status_code)
+end
+
+---Check that a header name or value cannot break out of its line
+---@param text string
+---@param what string
+---@return string
+local function header_text(text, what)
+    if text:find("[\r\n%z]") then
+        error(("response %s must not contain line breaks: %q"):format(what, text), 0)
+    end
+    return text
+end
+
+---Send the response data. The server closes the connection after each response,
+---so every response says "Connection: close".
 ---@param sender function async ASGI callable
 function Response:send(sender)
-    local data = {
-        "HTTP/1.1 ", assert(http_status[self.status_code]), "\r\n",
-        "Content-Length: ", #self.content, "\r\n",
-        "Content-Type: ", self.content_type, "\r\n"
-    }
+    local code = self.status_code
+    if type(code) ~= "number" or code < 100 or code > 599 or code % 1 ~= 0 then
+        error(("invalid response status code: %s"):format(tostring(code)), 0)
+    end
+    local status = http_status[code] or (code .. " Unknown")
 
-    for header, value in pairs(self.headers) do
-        table.insert(data, ("%s: %s\r\n"):format(string.upper(header), value))
+    -- keyed by lower-case name, so a header given in self.headers replaces a default
+    local headers = { ["content-type"] = { "Content-Type", tostring(self.content_type) } }
+    for name, value in pairs(self.headers) do
+        local lower = tostring(name):lower()
+        if lower ~= "content-length" and lower ~= "connection" then -- set by the server
+            headers[lower] = { tostring(name), tostring(value) }
+        end
+    end
+    local names = {} ---@type string[]
+    for lower in pairs(headers) do table.insert(names, lower) end
+    table.sort(names)
+
+    local data = {
+        "HTTP/1.1 ", status, "\r\n",
+        "Content-Length: ", #self.content, "\r\n",
+        "Connection: close\r\n",
+    }
+    for _, lower in ipairs(names) do
+        local header = headers[lower]
+        table.insert(data, ("%s: %s\r\n"):format(header_text(header[1], "header name"),
+            header_text(header[2], "header value")))
     end
 
     table.insert(data, "\r\n")

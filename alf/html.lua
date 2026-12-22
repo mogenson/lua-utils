@@ -72,25 +72,42 @@ local function attr_cmp(a, b)
     return a[1] < b[1]
 end
 
+-- Elements whose content is raw text: the browser does not decode entities in them.
+local raw_text_elements = {
+    script = true,
+    style = true,
+}
+
 ---Recursively writes children elements into the parent element list.
+---Strings and numbers are escaped, Html objects are written as they are, and
+---tables are flattened. false and nil children are skipped.
 ---@param el any[] The parent element list (table of strings).
----@param def HtmlContent The child definition(s).
-local function write_children(el, def)
-    if type(def) == "string" then
-        table.insert(el, escape_html(def))
+---@param def HtmlContent|number|boolean|nil The child definition(s).
+---@param kind string The tag name of the parent element.
+local function write_children(el, def, kind)
+    if type(def) == "string" or type(def) == "number" then
+        local text = tostring(def)
+        if raw_text_elements[kind] then
+            -- cannot be escaped, so it must not be able to close the element
+            if text:lower():find("</" .. kind, 1, true) then
+                error(("<%s> content must not contain '</%s'"):format(kind, kind), 0)
+            end
+            table.insert(el, text)
+        else
+            table.insert(el, escape_html(text))
+        end
     elseif Html:class_of(def) then
         ---@cast def Html
         table.insert(el, tostring(def))
     elseif type(def) == "table" then
         ---@cast def any[]
         for _, child in ipairs(def) do
-            write_children(el, child)
+            write_children(el, child, kind)
         end
     end
 end
 
 ---@class html
----@overload fun(def: HtmlContent): Html
 ---@field [string] fun(def?: HtmlContent): Html
 local html = {}
 setmetatable(html --[[@as table]], html --[[@as metatable]])
@@ -103,10 +120,11 @@ function html.Element(kind, def)
     ---@cast def table
     def = type(def) == "string" and { def } or def or {}
 
+    -- false and nil leave the attribute out; true writes it without a value
     local attr = {} ---@type any[][]
     for k, v in pairs(def) do
-        if type(k) == "string" then
-            table.insert(attr, { k:gsub("_", "-"), tostring(v) })
+        if type(k) == "string" and v ~= false then
+            table.insert(attr, { (k:gsub("_", "-")), v })
         end
     end
     table.sort(attr, attr_cmp)
@@ -114,7 +132,11 @@ function html.Element(kind, def)
     -- open tag
     local el = { "<", kind }
     for _, a in ipairs(attr) do
-        write(el, " ", a[1], '="', escape_html(a[2]), '"')
+        if a[2] == true then
+            write(el, " ", a[1])
+        else
+            write(el, " ", a[1], '="', escape_html(tostring(a[2])), '"')
+        end
     end
     table.insert(el, ">")
 
@@ -123,12 +145,19 @@ function html.Element(kind, def)
     end
 
     -- children
-    write_children(el, def)
+    write_children(el, def, kind)
 
     -- close tag
     write(el, "</", kind, ">")
 
     return Html(table.concat(el))
+end
+
+---Wraps a string of HTML so it is written without escaping.
+---@param text string Trusted HTML.
+---@return Html The resulting Html object.
+function html.raw(text)
+    return Html(text)
 end
 
 ---Creates an HTML document with a doctype.

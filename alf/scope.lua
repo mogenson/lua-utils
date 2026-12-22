@@ -3,8 +3,9 @@ local class = require("pl.class")
 ---@class Scope: pl.Class
 ---@field method string
 ---@field version string
----@field path string
----@field headers { [string]:string }
+---@field path string the request path, percent-decoded and without the query string
+---@field query_string string the part of the request target after "?", not decoded
+---@field headers { [string]:string } header names are in lower case
 ---@field body string
 ---@operator call(...): Scope
 local Scope = class()
@@ -15,12 +16,14 @@ local Scope = class()
 ---@param path string?
 ---@param headers { [string]:string }?
 ---@param body string?
-function Scope:_init(method, version, path, headers, body)
+---@param query_string string?
+function Scope:_init(method, version, path, headers, body, query_string)
     self.method = method or ""
     self.version = version or ""
     self.path = path or ""
     self.headers = headers or {}
     self.body = body or ""
+    self.query_string = query_string or ""
 end
 
 return Scope
