@@ -72,11 +72,103 @@
         "type": "github"
       }
     },
+    "lua-async_5": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_9"
+      },
+      "locked": {
+        "lastModified": 1797818521,
+        "narHash": "sha256-EM1/GMWof64kqGyPGio83NqXVhgywLM1TNhouDgVJTU=",
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "rev": "023a561689867fc6c83d919454991d594f9a05fe",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "type": "github"
+      }
+    },
+    "lua-async_6": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_10"
+      },
+      "locked": {
+        "lastModified": 1797816999,
+        "narHash": "sha256-74TI8TMLS9SehvnaCsNcqace6tMBt1f4k/CSRE+uxkc=",
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "rev": "304712b95ddf856248296408547bd66ec2ee8a84",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "type": "github"
+      }
+    },
+    "lua-async_7": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_11"
+      },
+      "locked": {
+        "lastModified": 1797816999,
+        "narHash": "sha256-74TI8TMLS9SehvnaCsNcqace6tMBt1f4k/CSRE+uxkc=",
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "rev": "304712b95ddf856248296408547bd66ec2ee8a84",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "type": "github"
+      }
+    },
+    "lua-async_8": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_14"
+      },
+      "locked": {
+        "lastModified": 1797816999,
+        "narHash": "sha256-74TI8TMLS9SehvnaCsNcqace6tMBt1f4k/CSRE+uxkc=",
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "rev": "304712b95ddf856248296408547bd66ec2ee8a84",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "lua-async",
+        "type": "github"
+      }
+    },
     "luajit-libcurl": {
       "inputs": {
         "lua-async": "lua-async_2",
         "luajit-libuv": "luajit-libuv",
         "nixpkgs": "nixpkgs_5"
+      },
+      "locked": {
+        "lastModified": 1797868722,
+        "narHash": "sha256-cNRLCMt4A5DGnwhlLX6/I649AMrZejITPfBFehlN2pY=",
+        "owner": "mogenson",
+        "repo": "luajit-libcurl",
+        "rev": "abcc6c780689c7a671599409c561eeb64c118825",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "luajit-libcurl",
+        "type": "github"
+      }
+    },
+    "luajit-libcurl_2": {
+      "inputs": {
+        "lua-async": "lua-async_6",
+        "luajit-libuv": "luajit-libuv_3",
+        "nixpkgs": "nixpkgs_13"
       },
       "locked": {
         "lastModified": 1797868722,
@@ -130,6 +222,44 @@
         "type": "github"
       }
     },
+    "luajit-libuv_3": {
+      "inputs": {
+        "lua-async": "lua-async_7",
+        "nixpkgs": "nixpkgs_12"
+      },
+      "locked": {
+        "lastModified": 1797817372,
+        "narHash": "sha256-b6NGSiA3VyL936dxeSjEiSC2jen0McZ5hl3e4Nkdvhg=",
+        "owner": "mogenson",
+        "repo": "luajit-libuv",
+        "rev": "5e2fa93acf8521cb138812b084f9404d442c15c1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "luajit-libuv",
+        "type": "github"
+      }
+    },
+    "luajit-libuv_4": {
+      "inputs": {
+        "lua-async": "lua-async_8",
+        "nixpkgs": "nixpkgs_15"
+      },
+      "locked": {
+        "lastModified": 1797818797,
+        "narHash": "sha256-H+NioUDWBYvpnKL5PeizdTmwkZXN6wE9zxjFoPFS8N8=",
+        "owner": "mogenson",
+        "repo": "luajit-libuv",
+        "rev": "802389686257f8c7be3a744c2b0b1146ab5734b1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "luajit-libuv",
+        "type": "github"
+      }
+    },
     "luajit-objc": {
       "inputs": {
         "nixpkgs": "nixpkgs_8"
@@ -148,7 +278,156 @@
         "type": "github"
       }
     },
+    "luajit-webserver": {
+      "inputs": {
+        "lua-async": "lua-async_5",
+        "luajit-libcurl": "luajit-libcurl_2",
+        "luajit-libuv": "luajit-libuv_4",
+        "nixpkgs": "nixpkgs_16"
+      },
+      "locked": {
+        "lastModified": 1797970513,
+        "narHash": "sha256-/nSsw3akn4TU192Y5wN8f+LAKEyD3M+PdTuCO3MrhkE=",
+        "owner": "mogenson",
+        "repo": "luajit-webserver",
+        "rev": "ccbb9f8c07f4c81412a8995d5e8ecf44cf035d24",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mogenson",
+        "repo": "luajit-webserver",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_10": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_11": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_12": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_13": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_14": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_15": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_16": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_17": {
       "locked": {
         "lastModified": 1797493581,
         "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
@@ -298,7 +577,8 @@
         "luajit-libcurl": "luajit-libcurl",
         "luajit-libuv": "luajit-libuv_2",
         "luajit-objc": "luajit-objc",
-        "nixpkgs": "nixpkgs_9"
+        "luajit-webserver": "luajit-webserver",
+        "nixpkgs": "nixpkgs_17"
       }
     }
   },

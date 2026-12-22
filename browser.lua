@@ -1,11 +1,11 @@
 local a = require("async")
 local loop = require("libuv")
 
-local Application = require("alf.application")
-local Response = require("alf.response")
-local Route = require("alf.route")
-local Server = require("alf.server")
-local Html = require("alf.html")
+local Application = require("webserver.application")
+local Response = require("webserver.response")
+local Route = require("webserver.route")
+local Server = require("webserver.server")
+local Html = require("webserver.html")
 
 local stat = a.wrap(function(path, cb) return loop:fs_stat(path, cb) end)
 local scandir = a.wrap(function(path, cb) return loop:fs_scandir(path, cb) end)

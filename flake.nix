@@ -7,6 +7,7 @@
     luajit-libuv.url = "github:mogenson/luajit-libuv";
     luajit-libcurl.url = "github:mogenson/luajit-libcurl";
     luajit-objc.url = "github:mogenson/luajit-objc";
+    luajit-webserver.url = "github:mogenson/luajit-webserver";
   };
 
   outputs =
@@ -17,6 +18,7 @@
       luajit-libuv,
       luajit-libcurl,
       luajit-objc,
+      luajit-webserver,
     }:
     let
       systems = [
@@ -64,6 +66,7 @@
               lua-async.packages.${system}.default
               luajit-libuv.packages.${system}.default
               luajit-libcurl.packages.${system}.default
+              luajit-webserver.packages.${system}.default
             ]
             ++ pkgs.lib.optional (system == "aarch64-darwin") luajit-objc.packages.${system}.default
           );
@@ -92,6 +95,7 @@
               ln -sfn ${lua-async.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/async.lua .direnv/lua-libs/async.lua
               ln -sfn ${luajit-libuv.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/libuv.lua .direnv/lua-libs/libuv.lua
               ln -sfn ${luajit-libcurl.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/libcurl.lua .direnv/lua-libs/libcurl.lua
+              ln -sfn ${luajit-webserver.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/webserver .direnv/lua-libs/webserver
               ${pkgs.lib.optionalString (system == "aarch64-darwin") "ln -sfn ${luajit-objc.packages.${system}.default}/share/lua/${pkgs.luajit.luaversion}/objc.lua .direnv/lua-libs/objc.lua"}
 
               echo "Using LuaJIT version: $(luajit -v) with lib path: $DYLD_LIBRARY_PATH"

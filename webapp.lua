@@ -6,11 +6,11 @@ local loop = require("libuv")
 local seq = require("pl.seq")
 local operator = require("pl.operator")
 
-local Application = require("alf.application")
-local Html = require("alf.html")
-local Response = require("alf.response")
-local Route = require("alf.route")
-local Server = require("alf.server")
+local Application = require("webserver.application")
+local Html = require("webserver.html")
+local Response = require("webserver.response")
+local Route = require("webserver.route")
+local Server = require("webserver.server")
 
 local pack = table.pack or function(...) return { n = select("#", ...), ... } end
 local unpack = table.unpack or unpack ---@diagnostic disable-line: deprecated
